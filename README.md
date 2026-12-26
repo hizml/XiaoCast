@@ -1,27 +1,23 @@
 # 小爱投音 · XiaoCast
 
-从 Mac 菜单栏选择小爱音箱，单独发送咪咕音乐的播放声音。无需 NAS。非小米或咪咕官方产品。
+在 Mac 菜单栏选一个正在运行的播放器，再选小爱音箱。声音通过家庭 Wi-Fi 传输，其他应用继续使用原来的输出。无需 NAS、Python、FFmpeg 或 Homebrew。非官方项目。
 
-## 本地构建
+## 下载安装
 
-目前面向 Apple Silicon、macOS 14.2 及以上、Xcode 命令行工具。需要 Homebrew 的 Python 3 和带 libmp3lame 的 FFmpeg，路径为 /opt/homebrew/bin。只使用 Python 标准库。
+[下载最新版 DMG](https://github.com/hizml/XiaoCast/releases/latest) · Apple Silicon · macOS 14.2 或更高版本 · 已适配小米 S12。
 
-    brew install python ffmpeg
-    bash build.sh
-    open build/小爱投音.app
+1. 下载 XiaoCast-arm64-adhoc.dmg，核对 SHA256SUMS，将小爱投音拖入“应用程序”。公开包为 ad hoc 临时签名，未经 Apple 公证。若系统阻止启动，仅在确认来源可信后使用“系统设置 → 隐私与安全性 → 仍要打开”。无需关闭系统安全功能。
+2. 打开播放器播放声音。在菜单栏点“小爱 → 音频来源”，选择要投放的应用，默认优先咪咕音乐。首次运行请允许本地网络与系统音频录制。没有找到设备时点“重新搜索音箱”。
+3. 选一台空闲音箱，等待几秒缓冲。投放期间本机会静音该进程。停止投放后可切换应用或音箱。
 
-首次使用时允许本地网络和系统音频录制。打开咪咕音乐播放歌曲，点击菜单栏“小爱”，选择音箱。首次授权后若未找到，点“重新搜索音箱”。停止投放可恢复本地输出。重编译使用本地临时签名，可能需重新授权。
+菜单列出运行中的前台应用，采集的是选中应用的主进程。由独立子进程出声的浏览器、部分播放器和受保护内容可能静音。不会自动改采全系统声音。旧版已实听咪咕音乐，其他应用请按实际输出验证。90 秒无声后自动停止。
 
-## 范围和隐私
+## 隐私与限制
 
-只对 com.migu.migumobilemusic 创建 Core Audio 进程音频 tap。FFmpeg 实时编码 MP3，音箱通过局域网 HTTP 拉流，无录音文件。仅在受信任的家庭网络使用，HTTP 未加密，IP 地址校验不能替代身份认证。会有数秒延迟。部分受保护音频可能无法采集。
+仅在可信局域网使用。音频流为未加密 HTTP，经所选音箱的地址和随机路径限制访问，不提供强身份认证。不保存音频文件。请勿公开包含真实设备名、家庭地址和网络信息的日志。需要 IPv4 同网段和 SSDP 组播，容许音箱连接 Mac。仅适合听音频，视频可能不同步。
 
-自动发现仅适配同网段 IPv4、Mi, Inc. S12、9999 端口及 UUID 描述路径。先运行 python3 check.py 可在本机检查设备，请勿原样公开输出。当前版本已通过构建及两台 S12 发现测试，前一版固定地址完成了实听。自动发现版完整播放仍待复测。
+## 构建
 
-main.m 管理菜单及音频采集，check.py 负责 SSDP 和 UPnP，server.py 负责转码、临时 HTTP 服务和播放控制。使用者自行安装 FFmpeg。本包未附带第三方二进制。
+使用 Xcode 命令行工具，在 Apple Silicon 上依次运行 `bash build.sh`、`bash test.sh` 和 `bash dmg.sh`。首次构建下载并校验 LAME 3.100。GitHub Actions 只发布临时签名包。持有 Developer ID 的开发者可以在本机运行 `bash dmg.sh private`，生成含证书身份的本地版本，公证另行处理。
 
-## 开发
-
-运行 `python3 -B -m unittest` 可离线检查地址过滤和设备描述解析。请不要在 issue 中贴出设备描述原文、家庭地址、设备名或未脱敏的日志。
-
-本项目原创代码采用 MIT 许可证。第三方依赖按各自许可证使用。
+原创代码使用 MIT。音频编码使用 [LAME](https://lame.sourceforge.io/) 动态库，遵循其 LGPL 许可。应用 Resources 含原始源码、授权文件及构建脚本，脚本移除一条过时的导出声明。可修改源码并重建、重新签名，或在 Frameworks 中替换兼容库后重新签名。

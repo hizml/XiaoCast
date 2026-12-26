@@ -1,0 +1,47 @@
+name: XiaoCast DMG
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, test and package
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          bash build.sh
+          bash test.sh
+          bash dmg.sh
+          cd build
+          shasum -a 256 XiaoCast-arm64-adhoc.dmg > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XiaoCast
+          path: |
+            build/XiaoCast-arm64-adhoc.dmg
+            build/SHA256SUMS
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: XiaoCast
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "小爱投音 $GITHUB_REF_NAME" --notes 'Apple Silicon，macOS 14.2+。可选应用音源，自动搜索 S12。下载 DMG 拖入应用程序。临时签名，未公证，请核验校验值，系统可能要求手动允许。' XiaoCast-arm64-adhoc.dmg SHA256SUMS

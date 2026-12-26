@@ -40,8 +40,11 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
     write(fd, p, n * 4);
   return 0;
 }
-@interface Cast : NSObject <NSApplicationDelegate> {
+@interface Cast : NSObject <NSApplicationDelegate, NSMenuDelegate> {
   NSStatusItem *item;
+  NSMenu *sources;
+  NSMenuItem *picker;
+  NSString *selected;
   NSMenuItem *status, *end, *refresh;
   NSMutableArray *speakers;
   AudioObjectID tap, dev;
@@ -58,6 +61,50 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
 - (void)show:(NSString *)msg {
   status.title = msg;
 }
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+  if (menu != sources)
+    return;
+  [sources removeAllItems];
+  NSArray *apps = [NSWorkspace.sharedWorkspace.runningApplications
+      sortedArrayUsingComparator:^NSComparisonResult(NSRunningApplication *a,
+                                                     NSRunningApplication *b) {
+        return [a.localizedName localizedStandardCompare:b.localizedName];
+      }];
+  NSMutableSet *seen = [NSMutableSet set];
+  for (NSRunningApplication *app in apps) {
+    NSString *key = app.bundleIdentifier;
+    if (!key.length ||
+        app.activationPolicy != NSApplicationActivationPolicyRegular ||
+        app.processIdentifier == getpid() || [seen containsObject:key])
+      continue;
+    [seen addObject:key];
+    NSMenuItem *m = [sources addItemWithTitle:app.localizedName ?: key
+                                       action:@selector(selectSource:)
+                                keyEquivalent:@""];
+    m.target = self;
+    m.representedObject = key;
+    m.state = [key isEqual:selected];
+    m.enabled = !task;
+    NSImage *icon = [app.icon copy];
+    icon.size = NSMakeSize(16, 16);
+    m.image = icon;
+  }
+  if (!sources.numberOfItems)
+    [sources addItemWithTitle:@"请先打开播放器" action:nil keyEquivalent:@""]
+        .enabled = NO;
+}
+- (void)selectSource:(NSMenuItem *)m {
+  if (task)
+    return;
+  selected = m.representedObject;
+  [NSUserDefaults.standardUserDefaults setObject:selected forKey:@"source"];
+  picker.title = [@"音频来源 · " stringByAppendingString:m.title];
+  [self show:@"请播放音频，再选择音箱"];
+}
+- (NSURL *)relayURL {
+  return [NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent
+      URLByAppendingPathComponent:@"Relay"];
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
   signal(SIGPIPE, SIG_IGN);
   item = [NSStatusBar.systemStatusBar
@@ -65,10 +112,23 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   item.button.title = @"小爱";
   NSMenu *menu = [NSMenu new];
   menu.autoenablesItems = NO;
-  status = [menu addItemWithTitle:@"咪咕音乐 · 未投放"
-                           action:nil
-                    keyEquivalent:@""];
+  status = [menu addItemWithTitle:@"未投放" action:nil keyEquivalent:@""];
   status.enabled = NO;
+  [menu addItem:NSMenuItem.separatorItem];
+  selected = [NSUserDefaults.standardUserDefaults stringForKey:@"source"]
+                 ?: @"com.migu.migumobilemusic";
+  NSString *label =
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:selected]
+          .firstObject.localizedName;
+  picker = [menu
+      addItemWithTitle:label ? [@"音频来源 · " stringByAppendingString:label]
+                             : @"选择音频来源"
+                action:nil
+         keyEquivalent:@""];
+  sources = [NSMenu new];
+  sources.delegate = self;
+  sources.autoenablesItems = NO;
+  picker.submenu = sources;
   [menu addItem:NSMenuItem.separatorItem];
   speakers = [NSMutableArray new];
   refresh = [menu addItemWithTitle:@"重新搜索音箱"
@@ -98,11 +158,8 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     NSTask *scan = [NSTask new];
     NSPipe *pipe = [NSPipe pipe];
-    scan.executableURL = [NSURL fileURLWithPath:@"/opt/homebrew/bin/python3"];
-    scan.arguments = @[
-      @"-B", [NSBundle.mainBundle pathForResource:@"check" ofType:@"py"],
-      @"--menu"
-    ];
+    scan.executableURL = [self relayURL];
+    scan.arguments = @[ @"--menu" ];
     scan.standardOutput = pipe;
     NSArray *list = nil;
     if ([scan launchAndReturnError:NULL]) {
@@ -116,13 +173,13 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
             [self->item.menu insertItemWithTitle:d[@"name"]
                                           action:@selector(start:)
                                    keyEquivalent:@""
-                                         atIndex:2 + self->speakers.count];
+                                         atIndex:4 + self->speakers.count];
         m.target = self;
         m.representedObject = d;
         [self->speakers addObject:m];
       }
-      [self show:!list        ? @"请检查 Python 和网络权限"
-                 : list.count ? @"咪咕音乐 · 选择音箱"
+      [self show:!list        ? @"请检查本地网络权限"
+                 : list.count ? @"选择音箱"
                               : @"未找到 S12，请检查本地网络权限"];
     });
   });
@@ -149,6 +206,7 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   task = nil;
   item.button.title = @"小爱";
   end.enabled = NO;
+  picker.enabled = YES;
   refresh.enabled = YES;
   for (NSMenuItem *m in speakers) {
     m.enabled = YES;
@@ -157,14 +215,14 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   [self show:message];
 }
 - (void)stop:(id)sender {
-  [self finish:@"咪咕音乐 · 已停止"];
+  [self finish:@"已停止"];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
   [self stop:nil];
 }
 - (void)tick:(NSTimer *)t {
   if (source.terminated) {
-    [self finish:@"咪咕音乐已退出"];
+    [self finish:@"来源应用已退出"];
     return;
   }
   if (atomic_exchange(&audible, 0)) {
@@ -175,7 +233,7 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
     quiet = 0;
   } else if (++quiet == 4) {
     item.button.title = @"小爱 …";
-    [self show:@"未检测到声音，请播放咪咕音乐"];
+    [self show:@"未检测到声音，请检查所选应用"];
   } else if (quiet >= 90)
     [self finish:@"持续无声，已停止 · 检查录音权限"];
 }
@@ -183,13 +241,14 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   if (task)
     return;
   source =
-      [NSRunningApplication
-          runningApplicationsWithBundleIdentifier:@"com.migu.migumobilemusic"]
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:selected]
           .firstObject;
   if (!source) {
-    [self show:@"请先打开咪咕音乐"];
+    [self show:@"请打开播放器并选择音频来源"];
     return;
   }
+  picker.title =
+      [@"音频来源 · " stringByAppendingString:source.localizedName ?: selected];
   pid_t pid = source.processIdentifier;
   AudioObjectPropertyAddress addr = {
       kAudioHardwarePropertyTranslatePIDToProcessObject,
@@ -198,14 +257,14 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   UInt32 size = sizeof(obj);
   if (AudioObjectGetPropertyData(1, &addr, sizeof(pid), &pid, &size, &obj) ||
       !obj) {
-    [self show:@"请先在咪咕音乐播放歌曲"];
+    [self show:@"请让所选应用先播放音频"];
     return;
   }
   CATapDescription *desc =
       [[CATapDescription alloc] initStereoMixdownOfProcesses:@[ @(obj) ]];
   desc.privateTap = YES;
   desc.muteBehavior = CATapMutedWhenTapped;
-  desc.name = @"咪咕音乐投音";
+  desc.name = @"小爱投音";
   OSStatus err = AudioHardwareCreateProcessTap(desc, &tap);
   if (err) {
     [self
@@ -254,11 +313,8 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   [self show:phase];
   item.button.title = @"小爱 …";
   task = [NSTask new];
-  task.executableURL = [NSURL fileURLWithPath:@"/opt/homebrew/bin/python3"];
-  task.arguments = @[
-    @"-B", [NSBundle.mainBundle pathForResource:@"server" ofType:@"py"],
-    @((int)fmt.mSampleRate).stringValue
-  ];
+  task.executableURL = [self relayURL];
+  task.arguments = @[ @((int)fmt.mSampleRate).stringValue ];
   NSMutableDictionary *env =
       [NSProcessInfo.processInfo.environment mutableCopy];
   env[@"CAST_DEVICE"] = [[NSString alloc]
@@ -304,6 +360,7 @@ static OSStatus capture(AudioObjectID d, const AudioTimeStamp *t,
   }
   for (NSMenuItem *m in speakers)
     m.enabled = NO;
+  picker.enabled = NO;
   sender.state = 1;
   end.enabled = YES;
   refresh.enabled = NO;

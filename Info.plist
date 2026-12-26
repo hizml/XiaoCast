@@ -2,9 +2,11 @@
 <key>CFBundleIdentifier</key><string>local.community.XiaoCast</string>
 <key>CFBundleName</key><string>小爱投音</string>
 <key>CFBundleExecutable</key><string>XiaoCast</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
-<key>NSAudioCaptureUsageDescription</key><string>仅采集咪咕音乐的播放声音，实时传给你选中的小爱音箱，不保存录音。</string>
-<key>NSLocalNetworkUsageDescription</key><string>连接小爱音箱并传输咪咕音乐音频。</string>
+<key>NSAudioCaptureUsageDescription</key><string>仅采集所选应用的播放声音，实时传给你选中的小爱音箱，不保存录音。</string>
+<key>NSLocalNetworkUsageDescription</key><string>连接小爱音箱并传输所选应用音频。</string>
 </dict></plist>
